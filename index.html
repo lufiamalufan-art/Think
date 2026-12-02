@@ -426,6 +426,14 @@ button.lg-item.active{border-color:var(--accent);background:var(--accent-soft);c
 .gi-src{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;font-size:9.5px;color:var(--ink-4)}
 .gi-src button{font-size:9.5px;color:var(--accent);background:none;border:0;padding:0;cursor:pointer}
 .gi-empty{font-size:11.5px;color:var(--ink-4);padding:16px;border:1px dashed var(--line);border-radius:8px;text-align:center}
+<style>
+/* ===== 登录密码 ===== */
+.pwd-field{margin:0 0 10px}
+.pwd-field input{width:100%;padding:11px 13px;border:1px solid var(--line);border-radius:9px;font-size:14px;text-align:center;letter-spacing:2px;outline:none;background:#fff;color:var(--ink)}
+.pwd-field input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(79,70,229,.1)}
+.pwd-err{font-size:11.5px;color:var(--neg);min-height:18px;margin-bottom:8px}
+.pwd-btns{display:flex;gap:10px;justify-content:center}
+.pwd-btns .btn{min-width:96px}
 </style>
 </head>
 <body data-page-node-id="gRLSYCjYCWvCa5RJETeVoY">
@@ -646,19 +654,56 @@ const isAdmin=()=>state.view==='admin';      // 当前正在看的视角
 const isMentor=()=>chosenId()==='admin';      // 登录时选的身份
 let activeTab='lessons',curLesson=null,curUnit='';
 
-/* ===== 身份选择（首次登录） ===== */
+/* ===== 身份选择 + 密码验证 =====
+   注意：这是纯静态 HTML，密码明文写在源码里，只能防误入 / 误选身份，
+   无法防查看源码或在控制台直接调用的人；真正的安全校验需要后端。 */
 const ID_KEY='mentoring_workbench_identity';
+/* 一次验证后本浏览器免密：标记与登录身份绑定，身份变了仍要重新验证 */
+const PWD_BROWSER_KEY='mentoring_workbench_authed_browser';
+const LOGIN_PWD={'璐帆':'Lufia123','哲雯':'zhewen123','毕硕':'bishuo123'};
 function chosenId(){try{return localStorage.getItem(ID_KEY);}catch(e){return null;}}
+function accountOf(id){return id==='admin'?'璐帆':getTeacher(id).name;}
+function pwdOf(id){return LOGIN_PWD[accountOf(id)]||'';}
+function authed(){try{const id=chosenId();return !!id&&localStorage.getItem(PWD_BROWSER_KEY)===id;}catch(e){return false;}}
+function markAuthed(id){try{localStorage.setItem(PWD_BROWSER_KEY,id);}catch(e){}}
+function clearAuthed(){try{localStorage.removeItem(PWD_BROWSER_KEY);}catch(e){}}
 function showLogin(){
-  const opts=[{id:'admin',name:'导师',desc:'查看与管理全部老师',color:'#4f46e5'},
+  const opts=[{id:'admin',name:'璐帆',desc:'导师 · 查看与管理全部老师',color:'#4f46e5'},
     ...state.teachers.map(t=>({id:t.id,name:t.name,desc:'仅查看本人的磨课版面',color:t.color}))];
   document.getElementById('loginRoot').innerHTML=`<div class="login-ov"><div class="login-card">
-    <div class="login-mark">磨</div><h1>磨课成长工作台</h1><p>请选择你的身份进入</p>
-    <div class="login-opts">${opts.map(o=>`<button class="login-opt" onclick="pickIdentity('${o.id}')">
+    <div class="login-mark">磨</div><h1>磨课成长工作台</h1><p>请选择你的身份，输入对应密码进入</p>
+    <div class="login-opts">${opts.map(o=>`<button class="login-opt" onclick="openPwd('${o.id}')">
       <span class="login-av" style="background:${o.color}">${esc(o.name.slice(0,1))}</span>
       <span><b>${esc(o.name)}</b><small>${o.desc}</small></span><span class="go">›</span></button>`).join('')}</div>
-    <div class="login-foot">选择后会记住身份，刷新无需重选<br>如需更换身份，请在左下角点「退出登录」</div>
+    <div class="login-foot">首次验证后本浏览器免密 · 关闭或重开浏览器也不用再输<br>如需更换身份或取消免密，请在左下角点「退出登录」</div>
   </div></div>`;
+}
+let _pwdId=null;
+function openPwd(id){
+  if(id!=='admin'&&!state.teachers.some(t=>t.id===id))return;
+  _pwdId=id;
+  document.getElementById('loginRoot').innerHTML=`<div class="login-ov"><div class="login-card">
+    <div class="login-mark">磨</div><h1>验证身份</h1><p>以 ${esc(accountOf(id))} 的身份进入，请输入密码</p>
+    <div class="pwd-field"><input type="password" id="pwdInput" placeholder="请输入密码" autocomplete="current-password" onkeydown="if(event.key==='Enter')checkPwd()"></div>
+    <div class="pwd-err" id="pwdErr"></div>
+    <div class="pwd-btns"><button class="btn btn-quiet" onclick="showLogin()">返回</button><button class="btn btn-primary" onclick="checkPwd()">进入</button></div>
+    <div class="login-foot">密码不正确不会进入任何界面</div>
+  </div></div>`;
+  setTimeout(()=>{const el=document.getElementById('pwdInput');if(el)el.focus();},50);
+}
+function checkPwd(){
+  const id=_pwdId;if(!id)return;
+  const el=document.getElementById('pwdInput'),err=document.getElementById('pwdErr');
+  const v=el?el.value:'',correct=pwdOf(id);
+  if(!correct||v!==correct){
+    if(err)err.textContent='密码不正确，请重新输入';
+    if(el){el.value='';el.focus();}
+    return;
+  }
+  markAuthed(id);
+  _pwdId=null;
+  document.getElementById('loginRoot').innerHTML='';
+  pickIdentity(id);
 }
 function pickIdentity(id){
   if(id!=='admin'&&!state.teachers.some(t=>t.id===id))return;
@@ -667,7 +712,8 @@ function pickIdentity(id){
   save();render();bootSnapshot();
 }
 function confirmExit(){
-  if(!confirm('确认退出登录？下次进入需重新选择身份。'))return;
+  if(!confirm('确认退出登录？下次进入需重新验证密码。'))return;
+  clearAuthed();
   localStorage.removeItem(ID_KEY);location.reload();
 }
 
@@ -1649,17 +1695,20 @@ function bootSnapshot(){
 function exportData(){const b=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='磨课成长工作台_备份_'+today()+'.json';a.click();toast('已导出');}
 function openImport(){document.getElementById('importFile').click();}
 function doImport(e){const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!d.teachers||!d.sessions)throw 0;if(confirm('覆盖当前数据？')){state=d;state.view='admin';activeTab='overview';curLesson=null;save();render();toast('已导入');}}catch(x){toast('格式错误');}e.target.value='';};r.readAsText(f);}
-/* 启动：未选身份 → 选择页；已选 → 按身份进入 */
+/* 启动：本浏览器未对该身份通过密码验证 → 一律回登录页 */
 (function boot(){
   const id=chosenId();
-  if(id==='admin'){
-    // 导师：沿用上次查看的视角（有效老师 id 则保留），否则回到导师视角
-    if(state.view!=='admin'&&!state.teachers.some(t=>t.id===state.view))state.view='admin';
+  const valid=id==='admin'||!!(id&&state.teachers.some(t=>t.id===id));
+  if(valid&&authed()){
+    if(id==='admin'){
+      // 导师：沿用上次查看的视角（有效老师 id 则保留），否则回到导师视角
+      if(state.view!=='admin'&&!state.teachers.some(t=>t.id===state.view))state.view='admin';
+    }else state.view=id;
     activeTab=defaultTab();render();
-  }else if(id&&state.teachers.some(t=>t.id===id)){
-    state.view=id;activeTab=defaultTab();render();
-  }else{state.view='admin';showLogin();}
-  bootSnapshot();
+    bootSnapshot();
+  }else{
+    state.view='admin';showLogin();
+  }
 })();
 </script>
 <script>
